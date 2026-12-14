@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+import argparse, json, os, subprocess, sys, time, urllib.request
+
+def notify(**data):
+    tok = os.environ.get("TERAPI_TOKEN")
+    if not tok:
+        with open(os.path.expanduser("~/.terapi_token")) as f:
+            tok = f.read().strip()
+    req = urllib.request.Request("http://127.0.0.1:8765/notify", json.dumps(data).encode(), {"X-Token": tok})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # bỏ qua proxy
+    opener.open(req, timeout=5).close()
+
+p = argparse.ArgumentParser(prog="terapi")
+sub = p.add_subparsers(dest="cmd", required=True)
+n = sub.add_parser("notify")
+n.add_argument("-t", "--title", default="Ter:API")
+n.add_argument("-c", "--content", required=True)
+n.add_argument("-l", "--highlight", default="")
+n.add_argument("--color", default="#00C853")
+n.add_argument("--id", type=int)
+n.add_argument("-r", "--report", help="file .md, hoặc - để đọc stdin")
+r = sub.add_parser("run")
+r.add_argument("-n", "--name", default="Build")
+r.add_argument("command", nargs=argparse.REMAINDER)
+a = p.parse_args()
+
+def send(**d):
+    try:
+        notify(**d)
+        return 0
+    except Exception as e:
+        print("terapi:", e, file=sys.stderr)
+        return 1
+
+if a.cmd == "notify":
+    d = {k: v for k, v in vars(a).items() if k != "cmd" and v is not None}
+    if a.report:
+        if a.report == "-":
+            d["report"] = sys.stdin.read()
+        else:
+            with open(a.report, encoding="utf-8") as f:
+                d["report"] = f.read()
+    sys.exit(send(**d))
+
+cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
+if not cmd:
+    p.error("thiếu lệnh sau --")
+start = time.time()
+try:
+    code = subprocess.call(cmd)
+except FileNotFoundError:
+    code = 127
+except KeyboardInterrupt:
+    code = 130
+sec = int(time.time() - start)
+dur = f"{sec // 60}m {sec % 60}s" if sec >= 60 else f"{sec}s"
+state = "Successful" if code == 0 else f"Failed (exit {code})"
+send(title="Ter:API", content=f"{a.name} {state} in {dur}", highlight=dur, color="#00C853" if code == 0 else "#D50000")
+sys.exit(code)
